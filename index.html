@@ -297,7 +297,7 @@ function aim(lng,lat,kk){ // centre on a point but sit it in the upper part of t
   rot=[-lng,Math.max(-90,Math.min(90,-lat+dy))];
 }
 function goCity(c){
-  closeSheets();
+  closeSheets();$('sq').value='';
   const id=h3.latLngToCell(c.la,c.lo,RES);
   const name=countryOf(c.cc)||countryAt([c.lo,c.la])||countriesIn(id)[0]||null;
   const before=visits.get(id)||null;
@@ -311,7 +311,7 @@ function goCity(c){
     if(before){setVisit(id,before);card(id);}else{setVisit(id,null);card(id,next);}
   }});
 }
-$('opensearch').onclick=()=>{openSheet('search');loadCities();runSearch();$('sq').focus();};
+$('opensearch').onclick=()=>{openSheet('search');loadCities();$('sq').value='';runSearch();$('sq').focus();};
 $('sq').oninput=runSearch;
 $('sclose').onclick=()=>{$('search').hidden=true};
 const CONT_ORDER=['AF','AN','AS','EU','NA','OC','SA'];
