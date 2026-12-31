@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Hex globe: where have you been?</title>
+<meta name="description" content="A dark monochrome globe with a hexagon grid. Tap a hexagon to mark where you have been and watch the countries fill up in orange. Saves in your browser; no account, no tracking.">
+<style>
+:root{--bg:#09090a;--panel:#141416;--line:#2c2c30;--text:#e8e8e8;--dim:#8b8b90;--on:#ff8a1f}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--text);font:15px/1.4 system-ui,sans-serif}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+button,input{font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 14px}
+button{cursor:pointer}
+header{position:fixed;left:16px;right:16px;top:calc(12px + env(safe-area-inset-top));pointer-events:none;display:flex;justify-content:space-between;align-items:flex-start}
+#count{font-size:42px;font-weight:200;line-height:1;color:var(--on)}
+.sm{color:var(--dim);font-size:13px}
+#zoom{display:flex;flex-direction:column;gap:6px;pointer-events:auto}
+#zoom button{width:42px;height:42px;padding:0}
+footer{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px;align-items:center}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px;width:100%;max-width:460px;box-sizing:border-box}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.chip{border-radius:99px;padding:6px 12px;font-size:13px}
+.chip.on{border-color:var(--on);color:var(--on)}
+#drawer{position:fixed;left:0;right:0;bottom:0;max-height:75%;overflow:auto;background:var(--panel);border-top:1px solid var(--line);border-radius:18px 18px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));max-width:520px;margin:auto}
+#drawer h2{font-size:13px;font-weight:500;color:var(--dim);margin:16px 0 8px}
+#q{width:100%;box-sizing:border-box;margin-top:10px;background:var(--bg);font-size:16px}
+#note{width:100%;box-sizing:border-box;margin-top:8px;background:var(--bg);font-size:16px}
+#data{position:fixed;left:0;right:0;bottom:0;background:var(--panel);border-top:1px solid var(--line);border-radius:18px 18px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));max-width:520px;margin:auto}
+#data p{margin:8px 0}
+.danger{border-color:#c0392b;color:#ff7b6b}
+[hidden]{display:none!important}
+</style></head><body>
+<canvas id="c" aria-label="Globe. Drag to spin, pinch to zoom, tap a hexagon to mark it visited."></canvas>
+<header>
+  <div><div id="count">–</div><div class="sm">countries visited</div><div class="sm" id="status">Loading…</div></div>
+  <div id="zoom"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button></div>
+</header>
+<footer>
+  <div class="card" id="card" hidden></div>
+  <div class="row"><button id="open">Countries</button><button id="backup">Backup</button></div>
+</footer>
+<div id="drawer" hidden>
+  <div class="row" style="justify-content:space-between"><strong>Countries</strong><button id="close">Done</button></div>
+  <input id="q" placeholder="Find a country" autocomplete="off">
+  <div id="lists"></div>
+</div>
+<div id="data" hidden>
+  <div class="row" style="justify-content:space-between"><strong>Your data</strong><button id="dclose">Done</button></div>
+  <p class="sm">Your globe is saved in this browser only. Clearing site data, or a long gap on iPhone Safari, can wipe it, so download a backup now and then. The same file moves your globe between phone and laptop.</p>
+  <div class="row"><button id="dl">Download backup</button><button id="ld">Load backup</button></div>
+  <p class="sm" id="dmsg"></p>
+  <div class="row"><button id="undo" hidden>Undo last load</button><button id="wipe" class="danger">Clear everything</button></div>
+  <input type="file" id="file" accept="application/json,.json" hidden>
+</div>
+<script src="vendor/d3.min.js"></script>
+<script src="vendor/topojson-client.min.js"></script>
+<script src="vendor/h3-js.umd.js"></script>
+<script>
+const $=id=>document.getElementById(id), cv=$('c'), ctx=cv.getContext('2d');
+const RES=2, RAD=Math.PI/180;
+const vec=([lng,lat])=>{const a=lng*RAD,b=lat*RAD;return[Math.cos(b)*Math.cos(a),Math.cos(b)*Math.sin(a),Math.sin(b)]};
+let W,H,R0,k=1.0,rot=[-105,-28],hi=null,lo=null,drag=false,sel=null;
+const visits=new Map();
+const cells=h3.getRes0Cells().flatMap(c=>h3.cellToChildren(c,RES));
+const geom=new Map(cells.map(id=>[id,h3.cellToBoundary(id,true).slice(0,-1).map(vec)]));
+const proj=d3.geoOrthographic().clipAngle(90).precision(.6), path=d3.geoPath(proj,ctx);
+
+let queued=false;
+function draw(){ if(queued)return; queued=true; requestAnimationFrame(render); }
+function hexPath(pts,R,cx,cy,l,cd,sd){
+  const out=[]; let front=false;
+  for(const v of pts){
+    const x0=v[0]*l[0]-v[1]*l[1], y=v[1]*l[0]+v[0]*l[1];
+    let X=x0*cd-v[2]*sd, Y=y, Z=v[2]*cd+x0*sd;
+    if(X>0) front=true; else {const n=Math.hypot(Y,Z)||1;Y/=n;Z/=n;}
+    out.push(cx+R*Y, cy-R*Z);
+  }
+  if(!front)return;
+  ctx.moveTo(out[0],out[1]); for(let i=2;i<out.length;i+=2)ctx.lineTo(out[i],out[i+1]); ctx.closePath();
+}
+function render(){
+  queued=false;
+  const R=R0*k,cx=W/2,cy=H/2;
+  proj.scale(R).translate([cx,cy]).rotate(rot);
+  const l=[Math.cos(rot[0]*RAD),Math.sin(rot[0]*RAD)],cd=Math.cos(rot[1]*RAD),sd=Math.sin(rot[1]*RAD);
+  ctx.clearRect(0,0,W,H);
+  ctx.beginPath();path({type:'Sphere'});ctx.fillStyle='#101012';ctx.fill();
+  const world=(drag&&lo)||hi;
+  if(world){ctx.beginPath();for(const f of world)path(f);ctx.fillStyle='#1e1e21';ctx.fill();}
+  ctx.beginPath();for(const [id,p] of geom) if(!visits.has(id))hexPath(p,R,cx,cy,l,cd,sd);
+  ctx.strokeStyle='rgba(255,255,255,.07)';ctx.lineWidth=.7;ctx.stroke();
+  ctx.beginPath();for(const id of visits.keys()){const p=geom.get(id); if(p)hexPath(p,R,cx,cy,l,cd,sd);}
+  ctx.fillStyle='#ff8a1f';ctx.fill();ctx.strokeStyle='#09090a';ctx.lineWidth=1;ctx.stroke();
+  if(world){
+    ctx.beginPath();for(const f of world)path(f);ctx.strokeStyle='rgba(215,215,220,.5)';ctx.lineWidth=.7;ctx.stroke();
+    const seen=visitedNames();
+    ctx.beginPath();for(const f of world){const n=f.properties.name;if(seen.has(n))path(lit(f,n));}ctx.strokeStyle='#ffc58a';ctx.lineWidth=1.1;ctx.stroke();
+  }
+  if(sel&&geom.has(sel)){ctx.beginPath();hexPath(geom.get(sel),R,cx,cy,l,cd,sd);ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.stroke();}
+  ctx.beginPath();path({type:'Sphere'});ctx.strokeStyle='#3a3a40';ctx.lineWidth=1;ctx.stroke();
+}
+function resize(){
+  const d=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;
+  cv.width=W*d;cv.height=H*d;ctx.setTransform(d,0,0,d,0,0);
+  R0=Math.min(W*.47,H*.36);draw();
+}
+addEventListener('resize',resize);
+
+function visitedNames(){const s=new Set();for(const v of visits.values())for(const n of v.c||[])s.add(n);return s;}
+const FAR=40*RAD;
+function lit(f,name){
+  if(f.geometry.type!=='MultiPolygon')return f;
+  if(!f.parts){
+    const ps=f.geometry.coordinates.map(co=>{const g={type:'Polygon',coordinates:co};return{co,area:d3.geoArea(g),at:d3.geoCentroid(g)}});
+    const main=d3.greatest(ps,p=>p.area);ps.forEach(p=>p.far=d3.geoDistance(p.at,main.at)>FAR);f.parts=ps;
+  }
+  const mine=[];for(const[id,v]of visits)if((v.c||[]).includes(name)){const h=h3.cellToLatLng(id);mine.push([h[1],h[0]]);}
+  return{type:'MultiPolygon',coordinates:f.parts.filter(p=>!p.far||mine.some(m=>d3.geoDistance(p.at,m)<4*RAD)).map(p=>p.co)};
+}
+function countryAt(pt){
+  if(!hi)return null;
+  const f=hi.find(f=>{const[[w,s],[e,n]]=f.bb;
+    if(pt[1]<s||pt[1]>n)return false;
+    if(w<=e?(pt[0]<w||pt[0]>e):(pt[0]<w&&pt[0]>e))return false;
+    return d3.geoContains(f,pt);});
+  return f?f.properties.name:null;
+}
+function countriesIn(id){
+  const s=new Set();
+  const c=h3.cellToLatLng(id), ring=h3.cellToBoundary(id,true);
+  const pts=[[c[1],c[0]],...ring,...ring.map(p=>{let dl=((p[0]-c[1]+540)%360)-180;return[c[1]+dl*.6,c[0]+(p[1]-c[0])*.6]})];
+  for(const p of pts){const n=countryAt(p);if(n)s.add(n);}
+  return[...s];
+}
+
+const KEY='hex-globe:visits:v1', DIRTY='hex-globe:unbacked';
+let canStore=true, prev=null;
+const lsGet=k=>{try{return localStorage.getItem(k)}catch(e){canStore=false;return null}};
+const lsSet=(k,v)=>{try{localStorage.setItem(k,v);return true}catch(e){canStore=false;return false}};
+function clean(obj){
+  const out=new Map();
+  if(!obj||typeof obj!=='object')return out;
+  for(const [id,v] of Object.entries(obj)){
+    if(!h3.isValidCell(id)||h3.getResolution(id)!==RES||!v||typeof v!=='object')continue;
+    const c=Array.isArray(v.c)?[...new Set(v.c.filter(n=>typeof n==='string'&&n.length<80))]:[];
+    const e={c}; if(typeof v.note==='string'&&v.note.trim())e.note=v.note.trim().slice(0,200);
+    out.set(id,e);
+  }
+  return out;
+}
+const snapshot=()=>JSON.stringify(Object.fromEntries(visits));
+function loadLocal(){
+  let raw=null; const t=lsGet(KEY);
+  try{raw=t?JSON.parse(t):null}catch(e){raw=null}
+  visits.clear(); for(const [id,v] of clean(raw))visits.set(id,v);
+}
+function showStatus(){
+  if(!canStore){$('status').textContent='Browser storage is blocked: use Backup to keep your globe';return;}
+  const n=+lsGet(DIRTY)||0;
+  $('status').textContent=n?('Saved here · '+n+' change'+(n>1?'s':'')+' not backed up'):'Tap a hex to mark it';
+}
+function persist(count=true){
+  const ok=lsSet(KEY,snapshot());
+  if(count&&ok)lsSet(DIRTY,String((+lsGet(DIRTY)||0)+1));
+  showStatus();
+}
+function save(){persist();}
+function setVisit(id,val){ if(val)visits.set(id,val);else visits.delete(id); save(id); refresh(); }
+function refresh(){ $('count').textContent=visitedNames().size; if(!$('drawer').hidden)lists(); draw(); }
+
+function el(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e;}
+function card(id,removed){
+  const box=$('card');box.hidden=false;box.replaceChildren();
+  const v=visits.get(id), head=el('div',null,'row');head.style.justifyContent='space-between';
+  if(!v){
+    head.append(el('span','Hex cleared','sm'));
+    const u=el('button','Undo','chip');u.onclick=()=>{setVisit(id,removed);card(id)};head.append(u);box.append(head);return;
+  }
+  head.append(el('span',(v.c||[]).join(', ')||'Open water',null));
+  const x=el('button','Close','chip');x.onclick=()=>{box.hidden=true;sel=null;draw()};head.append(x);box.append(head);
+  const ni=el('input',null,null);ni.id='note';ni.placeholder='Places here (optional)';ni.maxLength=200;ni.value=v.note||'';
+  ni.onchange=()=>{const cur=visits.get(id);if(!cur)return;const t=ni.value.trim();const nx={...cur};if(t)nx.note=t;else delete nx.note;visits.set(id,nx);save();};
+  box.append(ni);
+  const names=[...new Set([...countriesIn(id),...(v.c||[])])];
+  if(names.length>1){
+    const hint=el('div','This hex crosses borders. Light up the countries you were in.','sm');hint.style.marginTop='10px';box.append(hint);
+    const row=el('div',null,'row');row.style.marginTop='8px';
+    for(const n of names){const on=v.c.includes(n),b=el('button',n,'chip'+(on?' on':''));b.setAttribute('aria-pressed',on);
+      b.onclick=()=>{setVisit(id,{...v,c:on?v.c.filter(x=>x!==n):[...v.c,n]});card(id)};row.append(b);}
+    box.append(row);
+  }
+}
+function tap(x,y){
+  const R=R0*k; if(Math.hypot(x-W/2,y-H/2)>R)return;
+  proj.scale(R).translate([W/2,H/2]).rotate(rot);
+  const ll=proj.invert([x,y]); if(!ll)return;
+  if(!hi){$('status').textContent='Map still loading';return;}
+  const id=h3.latLngToCell(ll[1],ll[0],RES);
+  sel=id;
+  if(visits.has(id)){const old=visits.get(id);setVisit(id,null);card(id,old);}
+  else{const n=countryAt(ll)||countriesIn(id)[0];setVisit(id,{c:n?[n]:[]});card(id);}
+}
+
+const ptrs=new Map();let moved=0,pinch=0;
+cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,[e.clientX,e.clientY]);if(ptrs.size===1)moved=0;else moved=99;pinch=0;};
+cv.onpointermove=e=>{
+  const p=ptrs.get(e.pointerId);if(!p)return;
+  const dx=e.clientX-p[0],dy=e.clientY-p[1];ptrs.set(e.pointerId,[e.clientX,e.clientY]);
+  if(ptrs.size>1){const[a,b]=[...ptrs.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(pinch)zoom(d/pinch);pinch=d;return;}
+  moved+=Math.abs(dx)+Math.abs(dy);if(moved<8)return;
+  drag=true;const s=1/(R0*k*RAD);
+  rot=[rot[0]+dx*s,Math.max(-90,Math.min(90,rot[1]-dy*s))];draw();
+};
+function up(e){if(!ptrs.has(e.pointerId))return;ptrs.delete(e.pointerId);pinch=0;
+  if(!ptrs.size){if(e.type==='pointerup'&&moved<8)tap(e.clientX,e.clientY);drag=false;draw();}}
+cv.onpointerup=up;cv.onpointercancel=up;
+function zoom(f){k=Math.max(.8,Math.min(14,k*f));draw();}
+cv.addEventListener('wheel',e=>{e.preventDefault();zoom(Math.exp(-e.deltaY*.0015))},{passive:false});
+$('zin').onclick=()=>zoom(1.4);$('zout').onclick=()=>zoom(1/1.4);
+
+function fly(name){
+  const f=hi&&hi.find(f=>f.properties.name===name);if(!f)return;
+  let g=f;if(f.geometry.type==='MultiPolygon'){
+    g=d3.greatest(f.geometry.coordinates.map(c=>({type:'Polygon',coordinates:c})),d3.geoArea);}
+  const c=d3.geoCentroid(g);
+  rot=[-c[0],-c[1]];k=Math.max(1.2,Math.min(8,.55/Math.sqrt(d3.geoArea(g))));
+  $('drawer').hidden=true;$('card').hidden=true;sel=null;draw();
+}
+function lists(){
+  const box=$('lists'),q=$('q').value.trim().toLowerCase(),seen=visitedNames();box.replaceChildren();
+  const section=(title,names,cls)=>{if(!names.length)return;box.append(el('h2',title));const row=el('div',null,'row');
+    for(const n of names){const b=el('button',n,'chip'+cls);b.onclick=()=>fly(n);row.append(b);}box.append(row);};
+  const match=n=>n.toLowerCase().includes(q);
+  section('Visited ('+seen.size+')',[...seen].filter(match).sort(),' on');
+  if(q&&hi)section('All countries',hi.map(f=>f.properties.name).filter(n=>!seen.has(n)&&match(n)).sort(),'');
+}
+$('open').onclick=()=>{$('drawer').hidden=false;$('data').hidden=true;lists()};
+$('close').onclick=()=>{$('drawer').hidden=true};
+$('q').oninput=lists;
+
+async function load(file){
+  const t=await (await fetch(file)).json();
+  return topojson.feature(t,t.objects.countries).features;
+}
+load('low.json').then(f=>{lo=f;if(!hi)draw()});
+load('world.json').then(f=>{f.forEach(x=>x.bb=d3.geoBounds(x));hi=f;refresh()})
+  .catch(()=>{$('status').textContent='Map failed to load. Reload to retry.'});
+// backup / restore
+function msg(t){$('dmsg').textContent=t}
+$('backup').onclick=()=>{$('data').hidden=false;$('drawer').hidden=true;$('card').hidden=true;sel=null;$('wipe').textContent='Clear everything';$('wipe').dataset.arm='';draw()};
+$('dclose').onclick=()=>{$('data').hidden=true};
+$('dl').onclick=()=>{
+  const body=JSON.stringify({app:'hex-globe',version:1,exported:new Date().toISOString(),visits:Object.fromEntries(visits)},null,1);
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([body],{type:'application/json'}));
+  a.download='hex-globe-backup-'+new Date().toISOString().slice(0,10)+'.json';document.body.append(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+  lsSet(DIRTY,'0');showStatus();msg('Backup downloaded ('+visits.size+' hexes, '+visitedNames().size+' countries). Keep the file somewhere safe.');
+};
+$('ld').onclick=()=>$('file').click();
+$('file').onchange=async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{
+    const j=JSON.parse(await f.text());
+    const m=clean(j&&j.visits);
+    if(!m.size){msg('That file has no places in it, so nothing was changed.');return;}
+    prev=snapshot();
+    visits.clear();for(const [id,v] of m)visits.set(id,v);
+    persist(false);lsSet(DIRTY,'0');showStatus();refresh();$('undo').hidden=false;
+    msg('Loaded '+m.size+' hexes ('+visitedNames().size+' countries). This replaced what was here.');
+  }catch(err){msg('Could not read that file. Pick a backup made by this page.');}
+};
+$('undo').onclick=()=>{
+  if(prev==null)return;
+  let o=null;try{o=JSON.parse(prev)}catch(e){}
+  visits.clear();for(const [id,v] of clean(o))visits.set(id,v);
+  prev=null;$('undo').hidden=true;persist();refresh();msg('Restored what you had before loading.');
+};
+$('wipe').onclick=()=>{
+  const b=$('wipe');
+  if(!b.dataset.arm){b.dataset.arm='1';b.textContent='Tap again to erase all '+visits.size+' hexes';return;}
+  prev=snapshot();visits.clear();persist();refresh();b.dataset.arm='';b.textContent='Clear everything';
+  $('undo').hidden=false;msg('Cleared. Undo is available until you close this page.');
+};
+addEventListener('storage',e=>{if(e.key===KEY){loadLocal();refresh();showStatus();}});
+
+loadLocal();showStatus();refresh();
+try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();}catch(e){}
+resize();
+</script>
+</body></html>
