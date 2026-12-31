@@ -4,7 +4,7 @@ A dark, monochrome globe covered in hexagons (about 300 km across). Tap a hexago
 
 **Search** finds a city (about 25,000, plus capitals and regional centres), flies there and marks its hexagon, with an Undo. It also searches the places you have named on your own hexagons, and countries.
 
-**Dashboard** shows your country count, how many of the 7 continents you have covered, a bar per continent and your countries grouped by continent.
+**Dashboard** shows your country count, how many of the 7 continents you have covered, a bar per continent that fills by countries visited out of the total there (193 UN members plus Vatican City, Palestine, Taiwan and Kosovo), and your countries grouped by continent.
 
 Runs entirely in the browser. No account, no tracking, no server.
 
@@ -12,10 +12,10 @@ Runs entirely in the browser. No account, no tracking, no server.
 
 Everything is saved in your browser's local storage on that device. Nothing is sent anywhere.
 
-- **Backup > Download backup** saves a small `.json` file of your globe.
-- **Backup > Load backup** replaces the current globe with a backup file (with an undo for the last load).
+- **Save/Load > Save to file** saves a small `.json` file of your globe.
+- **Save/Load > Load from file** replaces the current globe with a saved file (with an undo for the last load).
 - The same file moves your globe between phone and laptop.
-- Clearing site data, or leaving the site unused for a long time on iPhone Safari, can erase browser storage, so download a backup now and then. The page shows how many changes are not yet backed up.
+- Clearing site data, or leaving the site unused for a long time on iPhone Safari, can erase browser storage, so save to a file now and then. The page shows how many changes are not yet saved to a file.
 
 ## Publish with GitHub Pages
 

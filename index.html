@@ -20,9 +20,8 @@ footer{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inse
 .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .chip{border-radius:99px;padding:6px 12px;font-size:13px}
 .chip.on{border-color:var(--on);color:var(--on)}
-#drawer,#search,#dash{position:fixed;left:0;right:0;bottom:0;max-height:75%;overflow:auto;background:var(--panel);border-top:1px solid var(--line);border-radius:18px 18px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));max-width:520px;margin:auto}
-#drawer h2,#search h2,#dash h2{font-size:13px;font-weight:500;color:var(--dim);margin:16px 0 8px}
-#q{width:100%;box-sizing:border-box;margin-top:10px;background:var(--bg);font-size:16px}
+#search,#dash{position:fixed;left:0;right:0;bottom:0;max-height:75%;overflow:auto;background:var(--panel);border-top:1px solid var(--line);border-radius:18px 18px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));max-width:520px;margin:auto}
+#search h2,#dash h2{font-size:13px;font-weight:500;color:var(--dim);margin:16px 0 8px}
 #note{width:100%;box-sizing:border-box;margin-top:8px;background:var(--bg);font-size:16px}
 #data{position:fixed;left:0;right:0;bottom:0;background:var(--panel);border-top:1px solid var(--line);border-radius:18px 18px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));max-width:520px;margin:auto}
 #data p{margin:8px 0}
@@ -32,7 +31,7 @@ footer .row{justify-content:center}footer .row{gap:6px}footer .row button{paddin
 .res small{color:var(--dim);white-space:nowrap}
 .stats{display:flex;gap:8px;margin:12px 0}.stats div{flex:1;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px;text-align:center}
 .stats b{display:block;font-size:26px;font-weight:300;color:var(--on)}
-.bars{display:grid;grid-template-columns:104px 1fr 26px;gap:8px 8px;align-items:center;font-size:14px}
+.bars{display:grid;grid-template-columns:104px 1fr 52px;gap:8px 8px;align-items:center;font-size:14px}
 .track{height:8px;border-radius:4px;background:#232326;overflow:hidden}.fill{height:100%;background:var(--on);border-radius:4px}
 .bars .zero{color:var(--dim)}.bars span.n{text-align:right}
 [hidden]{display:none!important}
@@ -44,13 +43,8 @@ footer .row{justify-content:center}footer .row{gap:6px}footer .row button{paddin
 </header>
 <footer>
   <div class="card" id="card" hidden></div>
-  <div class="row"><button id="opensearch">Search</button><button id="opendash">Dashboard</button><button id="open">Countries</button><button id="backup">Backup</button></div>
+  <div class="row"><button id="opensearch">Search</button><button id="opendash">Dashboard</button><button id="saveload">Save/Load</button></div>
 </footer>
-<div id="drawer" hidden>
-  <div class="row" style="justify-content:space-between"><strong>Countries</strong><button id="close">Done</button></div>
-  <input id="q" placeholder="Find a country" autocomplete="off">
-  <div id="lists"></div>
-</div>
 <div id="search" hidden>
   <div class="row" style="justify-content:space-between"><strong>Search</strong><button id="sclose">Done</button></div>
   <input id="sq" placeholder="City, place or country" autocomplete="off" autocapitalize="off" spellcheck="false">
@@ -63,9 +57,9 @@ footer .row{justify-content:center}footer .row{gap:6px}footer .row button{paddin
   <div id="dbody"></div>
 </div>
 <div id="data" hidden>
-  <div class="row" style="justify-content:space-between"><strong>Your data</strong><button id="dclose">Done</button></div>
-  <p class="sm">Your globe is saved in this browser only. Clearing site data, or a long gap on iPhone Safari, can wipe it, so download a backup now and then. The same file moves your globe between phone and laptop.</p>
-  <div class="row"><button id="dl">Download backup</button><button id="ld">Load backup</button></div>
+  <div class="row" style="justify-content:space-between"><strong>Save / Load</strong><button id="dclose">Done</button></div>
+  <p class="sm">Your globe saves itself in this browser. To keep a safe copy, or to move it to another phone or laptop, save it to a file and load that file on the other device. Browser storage can be wiped by clearing site data, or after a long gap on iPhone Safari.</p>
+  <div class="row"><button id="dl">Save to file</button><button id="ld">Load from file</button></div>
   <p class="sm" id="dmsg"></p>
   <div class="row"><button id="undo" hidden>Undo last load</button><button id="wipe" class="danger">Clear everything</button></div>
   <input type="file" id="file" accept="application/json,.json" hidden>
@@ -173,9 +167,9 @@ function loadLocal(){
   visits.clear(); for(const [id,v] of clean(raw))visits.set(id,v);
 }
 function showStatus(){
-  if(!canStore){$('status').textContent='Browser storage is blocked: use Backup to keep your globe';return;}
+  if(!canStore){$('status').textContent='Browser storage is blocked: use Save/Load to keep your globe';return;}
   const n=+lsGet(DIRTY)||0;
-  $('status').textContent=n?('Saved here · '+n+' change'+(n>1?'s':'')+' not backed up'):'Tap a hex to mark it';
+  $('status').textContent=n?('Saved here · '+n+' change'+(n>1?'s':'')+' not saved to a file'):'Tap a hex to mark it';
 }
 function persist(count=true){
   const ok=lsSet(KEY,snapshot());
@@ -184,7 +178,7 @@ function persist(count=true){
 }
 function save(){persist();}
 function setVisit(id,val){ if(val)visits.set(id,val);else visits.delete(id); save(id); refresh(); }
-function refresh(){ $('count').textContent=visitedNames().size; if(!$('drawer').hidden)lists(); if(!$('dash').hidden)renderDash(); draw(); }
+function refresh(){ $('count').textContent=visitedNames().size; if(!$('dash').hidden)renderDash(); draw(); }
 
 function el(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e;}
 function card(id,removed,banner){
@@ -245,20 +239,9 @@ function fly(name){
   rot=[-c[0],-c[1]];k=Math.max(1.2,Math.min(8,.55/Math.sqrt(d3.geoArea(g))));
   closeSheets();$('card').hidden=true;sel=null;draw();
 }
-function lists(){
-  const box=$('lists'),q=$('q').value.trim().toLowerCase(),seen=visitedNames();box.replaceChildren();
-  const section=(title,names,cls)=>{if(!names.length)return;box.append(el('h2',title));const row=el('div',null,'row');
-    for(const n of names){const b=el('button',n,'chip'+cls);b.onclick=()=>fly(n);row.append(b);}box.append(row);};
-  const match=n=>n.toLowerCase().includes(q);
-  section('Visited ('+seen.size+')',[...seen].filter(match).sort(),' on');
-  if(q&&hi)section('All countries',hi.map(f=>f.properties.name).filter(n=>!seen.has(n)&&match(n)).sort(),'');
-}
-const SHEETS=['drawer','data','search','dash'];
+const SHEETS=['data','search','dash'];
 function closeSheets(){for(const s of SHEETS)$(s).hidden=true;}
 function openSheet(id){closeSheets();$(id).hidden=false;$('card').hidden=true;sel=null;draw();}
-$('open').onclick=()=>{openSheet('drawer');lists()};
-$('close').onclick=()=>{$('drawer').hidden=true};
-$('q').oninput=lists;
 
 async function load(file){
   const t=await (await fetch(file)).json();
@@ -335,17 +318,22 @@ const CONT_ORDER=['AF','AN','AS','EU','NA','OC','SA'];
 function renderDash(){
   const body=$('dbody');body.replaceChildren();
   if(!meta){body.append(el('p','Loading…','sm'));return;}
-  const seen=[...visitedNames()],groups={};
+  const seen=[...visitedNames()],groups={},totals={};
   for(const n of seen){const c=meta.continent[n]||'??';(groups[c]=groups[c]||[]).push(n);}
+  // total per continent = sovereign states there, plus anything else you have marked (e.g. Cook Islands)
+  for(const n of meta.states){const c=meta.continent[n];(totals[c]=totals[c]||new Set()).add(n);}
+  for(const n of seen){const c=meta.continent[n]||'??';(totals[c]=totals[c]||new Set()).add(n);}
+  const tot=c=>(totals[c]||new Set()).size;
+  const grand=CONT_ORDER.reduce((a,c)=>a+tot(c),0)+tot('??');
   const covered=CONT_ORDER.filter(c=>(groups[c]||[]).length).length;
   const stat=(n,l)=>{const d=el('div');d.append(el('b',String(n)),el('span',l,'sm'));return d;};
-  const st=el('div',null,'stats');st.append(stat(seen.length,'countries'),stat(covered+' / 7','continents'),stat(visits.size,'hexes'));body.append(st);
-  const max=Math.max(1,...CONT_ORDER.map(c=>(groups[c]||[]).length));
+  const st=el('div',null,'stats');st.append(stat(seen.length,'of '+grand+' countries'),stat(covered+' / 7','continents'),stat(visits.size,'hexes'));body.append(st);
   const bars=el('div',null,'bars');
-  for(const c of [...CONT_ORDER].sort((a,b)=>(groups[b]||[]).length-(groups[a]||[]).length||CONT_ORDER.indexOf(a)-CONT_ORDER.indexOf(b))){
-    const n=(groups[c]||[]).length;
-    const l=el('span',meta.continents[c],n?'':'zero'),t=el('div',null,'track'),f=el('div',null,'fill');f.style.width=(n/max*100)+'%';t.append(f);
-    bars.append(l,t,el('span',String(n),'n'+(n?'':' zero')));
+  const frac=c=>tot(c)?(groups[c]||[]).length/tot(c):0;
+  for(const c of [...CONT_ORDER].sort((a,b)=>frac(b)-frac(a)||(groups[b]||[]).length-(groups[a]||[]).length||CONT_ORDER.indexOf(a)-CONT_ORDER.indexOf(b))){
+    const n=(groups[c]||[]).length,t=tot(c);
+    const l=el('span',meta.continents[c],n?'':'zero'),tr=el('div',null,'track'),f=el('div',null,'fill');f.style.width=(t?n/t*100:0)+'%';tr.append(f);
+    bars.append(l,tr,el('span',t?(n+' / '+t):'–','n'+(n?'':' zero')));
   }
   body.append(bars);
   const order=[...CONT_ORDER,'??'].filter(c=>(groups[c]||[]).length).sort((a,b)=>groups[b].length-groups[a].length);
@@ -356,21 +344,21 @@ function renderDash(){
     body.append(row);
   }
   if(!seen.length)body.append(el('p','Nothing yet. Tap the globe or use Search to add places.','sm'));
-  const note=el('p','Continents follow the usual 7-continent split. Overseas territories count as their parent country.','sm');note.style.marginTop='16px';body.append(note);
+  const note=el('p','Totals count the 193 UN member states plus Vatican City, Palestine, Taiwan and Kosovo, and any other place you have marked, such as the Cook Islands. Overseas territories count as their parent country.','sm');note.style.marginTop='16px';body.append(note);
 }
 $('opendash').onclick=()=>{openSheet('dash');renderDash();};
 $('xclose').onclick=()=>{$('dash').hidden=true};
 
-// backup / restore
+// save / load
 function msg(t){$('dmsg').textContent=t}
-$('backup').onclick=()=>{openSheet('data');$('wipe').textContent='Clear everything';$('wipe').dataset.arm=''};
+$('saveload').onclick=()=>{openSheet('data');$('wipe').textContent='Clear everything';$('wipe').dataset.arm=''};
 $('dclose').onclick=()=>{$('data').hidden=true};
 $('dl').onclick=()=>{
   const body=JSON.stringify({app:'hex-globe',version:1,exported:new Date().toISOString(),visits:Object.fromEntries(visits)},null,1);
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([body],{type:'application/json'}));
-  a.download='hex-globe-backup-'+new Date().toISOString().slice(0,10)+'.json';document.body.append(a);a.click();a.remove();
+  a.download='hex-globe-'+new Date().toISOString().slice(0,10)+'.json';document.body.append(a);a.click();a.remove();
   setTimeout(()=>URL.revokeObjectURL(a.href),4000);
-  lsSet(DIRTY,'0');showStatus();msg('Backup downloaded ('+visits.size+' hexes, '+visitedNames().size+' countries). Keep the file somewhere safe.');
+  lsSet(DIRTY,'0');showStatus();msg('Saved to a file ('+visits.size+' hexes, '+visitedNames().size+' countries). Keep it somewhere safe.');
 };
 $('ld').onclick=()=>$('file').click();
 $('file').onchange=async e=>{
@@ -383,7 +371,7 @@ $('file').onchange=async e=>{
     visits.clear();for(const [id,v] of m)visits.set(id,v);
     persist(false);lsSet(DIRTY,'0');showStatus();refresh();$('undo').hidden=false;
     msg('Loaded '+m.size+' hexes ('+visitedNames().size+' countries). This replaced what was here.');
-  }catch(err){msg('Could not read that file. Pick a backup made by this page.');}
+  }catch(err){msg('Could not read that file. Pick a file saved by this page.');}
 };
 $('undo').onclick=()=>{
   if(prev==null)return;
