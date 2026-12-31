@@ -20,13 +20,21 @@ footer{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inse
 .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .chip{border-radius:99px;padding:6px 12px;font-size:13px}
 .chip.on{border-color:var(--on);color:var(--on)}
-#drawer{position:fixed;left:0;right:0;bottom:0;max-height:75%;overflow:auto;background:var(--panel);border-top:1px solid var(--line);border-radius:18px 18px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));max-width:520px;margin:auto}
-#drawer h2{font-size:13px;font-weight:500;color:var(--dim);margin:16px 0 8px}
+#drawer,#search,#dash{position:fixed;left:0;right:0;bottom:0;max-height:75%;overflow:auto;background:var(--panel);border-top:1px solid var(--line);border-radius:18px 18px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));max-width:520px;margin:auto}
+#drawer h2,#search h2,#dash h2{font-size:13px;font-weight:500;color:var(--dim);margin:16px 0 8px}
 #q{width:100%;box-sizing:border-box;margin-top:10px;background:var(--bg);font-size:16px}
 #note{width:100%;box-sizing:border-box;margin-top:8px;background:var(--bg);font-size:16px}
 #data{position:fixed;left:0;right:0;bottom:0;background:var(--panel);border-top:1px solid var(--line);border-radius:18px 18px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));max-width:520px;margin:auto}
 #data p{margin:8px 0}
 .danger{border-color:#c0392b;color:#ff7b6b}
+footer .row{justify-content:center}footer .row{gap:6px}footer .row button{padding:10px 10px;font-size:14px}
+.res{display:flex;justify-content:space-between;gap:10px;width:100%;text-align:left;margin-top:6px}
+.res small{color:var(--dim);white-space:nowrap}
+.stats{display:flex;gap:8px;margin:12px 0}.stats div{flex:1;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px;text-align:center}
+.stats b{display:block;font-size:26px;font-weight:300;color:var(--on)}
+.bars{display:grid;grid-template-columns:104px 1fr 26px;gap:8px 8px;align-items:center;font-size:14px}
+.track{height:8px;border-radius:4px;background:#232326;overflow:hidden}.fill{height:100%;background:var(--on);border-radius:4px}
+.bars .zero{color:var(--dim)}.bars span.n{text-align:right}
 [hidden]{display:none!important}
 </style></head><body>
 <canvas id="c" aria-label="Globe. Drag to spin, pinch to zoom, tap a hexagon to mark it visited."></canvas>
@@ -36,12 +44,23 @@ footer{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inse
 </header>
 <footer>
   <div class="card" id="card" hidden></div>
-  <div class="row"><button id="open">Countries</button><button id="backup">Backup</button></div>
+  <div class="row"><button id="opensearch">Search</button><button id="opendash">Dashboard</button><button id="open">Countries</button><button id="backup">Backup</button></div>
 </footer>
 <div id="drawer" hidden>
   <div class="row" style="justify-content:space-between"><strong>Countries</strong><button id="close">Done</button></div>
   <input id="q" placeholder="Find a country" autocomplete="off">
   <div id="lists"></div>
+</div>
+<div id="search" hidden>
+  <div class="row" style="justify-content:space-between"><strong>Search</strong><button id="sclose">Done</button></div>
+  <input id="sq" placeholder="City, place or country" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <p class="sm" id="shint">Pick a city to fly there and mark it as visited.</p>
+  <div id="sres"></div>
+  <p class="sm" style="margin-top:14px">City data: <a href="https://www.geonames.org" style="color:var(--dim)">GeoNames</a>, CC BY 4.0.</p>
+</div>
+<div id="dash" hidden>
+  <div class="row" style="justify-content:space-between"><strong>Dashboard</strong><button id="xclose">Done</button></div>
+  <div id="dbody"></div>
 </div>
 <div id="data" hidden>
   <div class="row" style="justify-content:space-between"><strong>Your data</strong><button id="dclose">Done</button></div>
@@ -165,11 +184,12 @@ function persist(count=true){
 }
 function save(){persist();}
 function setVisit(id,val){ if(val)visits.set(id,val);else visits.delete(id); save(id); refresh(); }
-function refresh(){ $('count').textContent=visitedNames().size; if(!$('drawer').hidden)lists(); draw(); }
+function refresh(){ $('count').textContent=visitedNames().size; if(!$('drawer').hidden)lists(); if(!$('dash').hidden)renderDash(); draw(); }
 
 function el(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e;}
-function card(id,removed){
+function card(id,removed,banner){
   const box=$('card');box.hidden=false;box.replaceChildren();
+  if(banner){const br=el('div',null,'row');br.style.cssText='justify-content:space-between;margin-bottom:8px;color:var(--on)';br.append(el('span',banner.text));const u=el('button','Undo','chip');u.onclick=banner.undo;br.append(u);box.append(br);}
   const v=visits.get(id), head=el('div',null,'row');head.style.justifyContent='space-between';
   if(!v){
     head.append(el('span','Hex cleared','sm'));
@@ -223,7 +243,7 @@ function fly(name){
     g=d3.greatest(f.geometry.coordinates.map(c=>({type:'Polygon',coordinates:c})),d3.geoArea);}
   const c=d3.geoCentroid(g);
   rot=[-c[0],-c[1]];k=Math.max(1.2,Math.min(8,.55/Math.sqrt(d3.geoArea(g))));
-  $('drawer').hidden=true;$('card').hidden=true;sel=null;draw();
+  closeSheets();$('card').hidden=true;sel=null;draw();
 }
 function lists(){
   const box=$('lists'),q=$('q').value.trim().toLowerCase(),seen=visitedNames();box.replaceChildren();
@@ -233,7 +253,10 @@ function lists(){
   section('Visited ('+seen.size+')',[...seen].filter(match).sort(),' on');
   if(q&&hi)section('All countries',hi.map(f=>f.properties.name).filter(n=>!seen.has(n)&&match(n)).sort(),'');
 }
-$('open').onclick=()=>{$('drawer').hidden=false;$('data').hidden=true;lists()};
+const SHEETS=['drawer','data','search','dash'];
+function closeSheets(){for(const s of SHEETS)$(s).hidden=true;}
+function openSheet(id){closeSheets();$(id).hidden=false;$('card').hidden=true;sel=null;draw();}
+$('open').onclick=()=>{openSheet('drawer');lists()};
 $('close').onclick=()=>{$('drawer').hidden=true};
 $('q').oninput=lists;
 
@@ -244,9 +267,103 @@ async function load(file){
 load('low.json').then(f=>{lo=f;if(!hi)draw()});
 load('world.json').then(f=>{f.forEach(x=>x.bb=d3.geoBounds(x));hi=f;refresh()})
   .catch(()=>{$('status').textContent='Map failed to load. Reload to retry.'});
+// ---- search and dashboard ----
+const norm=t=>t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+let meta=null, cities=null, cityLoad=null;
+fetch('meta.json').then(r=>r.json()).then(m=>{meta=m;refresh();}).catch(()=>{});
+function loadCities(){
+  if(!cityLoad)cityLoad=fetch('cities.json').then(r=>r.json()).then(rows=>{
+    cities=rows.map(r=>({n:r[0],la:r[1],lo:r[2],cc:r[3],p:r[4],k:norm(r[0]),ka:norm(r[5]||'')}));
+    runSearch();
+  }).catch(()=>{cityLoad=null;$('shint').textContent='Could not load the city list. Reload to retry.';});
+  return cityLoad;
+}
+const countryOf=cc=>(meta&&meta.iso[cc])||null;
+function cityHexVisited(c){return visits.has(h3.latLngToCell(c.la,c.lo,RES));}
+function runSearch(){
+  const box=$('sres'),q=norm($('sq').value);box.replaceChildren();
+  if(q.length<2){$('shint').textContent='Pick a city to fly there and mark it as visited.';return;}
+  if(!cities){$('shint').textContent='Loading city list…';return;}
+  const hits=[];
+  for(const c of cities){
+    let s=-1;
+    if(c.k===q)s=0;else if(c.k.startsWith(q))s=1;else if(c.k.split(' ').some(w=>w.startsWith(q)))s=2;else if(c.k.includes(q))s=3;else if(c.ka&&c.ka.includes(q))s=4;
+    if(s>=0)hits.push([s,c]);
+  }
+  hits.sort((a,b)=>a[0]-b[0]||b[1].p-a[1].p);
+  const top=hits.slice(0,25).map(h=>h[1]);
+  const mine=[];for(const [id,v] of visits)if(v.note&&norm(v.note).includes(q))mine.push([id,v]);
+  const ctry=hi?hi.map(f=>f.properties.name).filter(n=>norm(n).includes(q)).sort().slice(0,6):[];
+  $('shint').textContent=top.length||mine.length||ctry.length?'':'No match. You can still tap the hex on the globe.';
+  const group=(title,n)=>{if(n)box.append(el('h2',title));};
+  group('Cities',top.length);
+  for(const c of top){
+    const b=el('button',null,'res');b.append(el('span',(cityHexVisited(c)?'✓ ':'')+c.n),el('small',countryOf(c.cc)||c.cc));
+    b.onclick=()=>goCity(c);box.append(b);
+  }
+  group('Your visited places',mine.length);
+  for(const [id,v] of mine.slice(0,10)){
+    const b=el('button',null,'res');b.append(el('span',v.note),el('small',(v.c||[]).join(', ')));
+    b.onclick=()=>{const ll=h3.cellToLatLng(id);closeSheets();aim(ll[1],ll[0],Math.max(k,4));sel=id;draw();card(id);};box.append(b);
+  }
+  group('Countries',ctry.length);
+  for(const n of ctry){const b=el('button',null,'res');b.append(el('span',n));b.onclick=()=>fly(n);box.append(b);}
+}
+function aim(lng,lat,kk){ // centre on a point but sit it in the upper part of the screen, clear of the card
+  k=kk;const dy=Math.min(H*.2,150)/(R0*k*RAD);
+  rot=[-lng,Math.max(-90,Math.min(90,-lat+dy))];
+}
+function goCity(c){
+  closeSheets();
+  const id=h3.latLngToCell(c.la,c.lo,RES);
+  const name=countryOf(c.cc)||countryAt([c.lo,c.la])||countriesIn(id)[0]||null;
+  const before=visits.get(id)||null;
+  const cs=new Set(before?before.c:[]);if(name)cs.add(name);
+  const notes=before&&before.note?before.note.split(/,\s*/):[];
+  if(!notes.some(x=>norm(x)===norm(c.n)))notes.push(c.n);
+  const next={c:[...cs],note:notes.join(', ')};
+  setVisit(id,next);
+  sel=id;aim(c.lo,c.la,Math.max(k,4));draw();
+  card(id,null,{text:(before?'Added ':'Marked ')+c.n,undo:()=>{
+    if(before){setVisit(id,before);card(id);}else{setVisit(id,null);card(id,next);}
+  }});
+}
+$('opensearch').onclick=()=>{openSheet('search');loadCities();runSearch();$('sq').focus();};
+$('sq').oninput=runSearch;
+$('sclose').onclick=()=>{$('search').hidden=true};
+const CONT_ORDER=['AF','AN','AS','EU','NA','OC','SA'];
+function renderDash(){
+  const body=$('dbody');body.replaceChildren();
+  if(!meta){body.append(el('p','Loading…','sm'));return;}
+  const seen=[...visitedNames()],groups={};
+  for(const n of seen){const c=meta.continent[n]||'??';(groups[c]=groups[c]||[]).push(n);}
+  const covered=CONT_ORDER.filter(c=>(groups[c]||[]).length).length;
+  const stat=(n,l)=>{const d=el('div');d.append(el('b',String(n)),el('span',l,'sm'));return d;};
+  const st=el('div',null,'stats');st.append(stat(seen.length,'countries'),stat(covered+' / 7','continents'),stat(visits.size,'hexes'));body.append(st);
+  const max=Math.max(1,...CONT_ORDER.map(c=>(groups[c]||[]).length));
+  const bars=el('div',null,'bars');
+  for(const c of [...CONT_ORDER].sort((a,b)=>(groups[b]||[]).length-(groups[a]||[]).length||CONT_ORDER.indexOf(a)-CONT_ORDER.indexOf(b))){
+    const n=(groups[c]||[]).length;
+    const l=el('span',meta.continents[c],n?'':'zero'),t=el('div',null,'track'),f=el('div',null,'fill');f.style.width=(n/max*100)+'%';t.append(f);
+    bars.append(l,t,el('span',String(n),'n'+(n?'':' zero')));
+  }
+  body.append(bars);
+  const order=[...CONT_ORDER,'??'].filter(c=>(groups[c]||[]).length).sort((a,b)=>groups[b].length-groups[a].length);
+  for(const c of order){
+    body.append(el('h2',(meta.continents[c]||'Other')+' ('+groups[c].length+')'));
+    const row=el('div',null,'row');
+    for(const n of groups[c].sort()){const b=el('button',n,'chip on');b.onclick=()=>fly(n);row.append(b);}
+    body.append(row);
+  }
+  if(!seen.length)body.append(el('p','Nothing yet. Tap the globe or use Search to add places.','sm'));
+  const note=el('p','Continents follow the usual 7-continent split. Overseas territories count as their parent country.','sm');note.style.marginTop='16px';body.append(note);
+}
+$('opendash').onclick=()=>{openSheet('dash');renderDash();};
+$('xclose').onclick=()=>{$('dash').hidden=true};
+
 // backup / restore
 function msg(t){$('dmsg').textContent=t}
-$('backup').onclick=()=>{$('data').hidden=false;$('drawer').hidden=true;$('card').hidden=true;sel=null;$('wipe').textContent='Clear everything';$('wipe').dataset.arm='';draw()};
+$('backup').onclick=()=>{openSheet('data');$('wipe').textContent='Clear everything';$('wipe').dataset.arm=''};
 $('dclose').onclick=()=>{$('data').hidden=true};
 $('dl').onclick=()=>{
   const body=JSON.stringify({app:'hex-globe',version:1,exported:new Date().toISOString(),visits:Object.fromEntries(visits)},null,1);
